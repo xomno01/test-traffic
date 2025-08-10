@@ -104,6 +104,13 @@
                 // Use the user's unique ID as the document ID
                 const docRef = doc(db, "traffic_data", userId);
 
+                // Get existing data to check if this is a new visit or a returning user
+                const docSnapshot = await getDoc(docRef);
+                let currentVisits = 0;
+                if (docSnapshot.exists()) {
+                    currentVisits = docSnapshot.data().visits || 0;
+                }
+
                 await setDoc(docRef, {
                     ip,
                     country,
@@ -111,6 +118,7 @@
                     visitTimestamp: serverTimestamp(),
                     interactions: 0,
                     userId,
+                    visits: currentVisits + 1, // Tăng số lần truy cập lên 1
                 }, { merge: true });
 
                 console.log("Visitor data logged successfully.");
@@ -164,7 +172,14 @@
             onSnapshot(q, (querySnapshot) => {
                 trafficList.innerHTML = '';
                 // Get the total count of visitors
-                const totalVisitors = querySnapshot.size;
+                let totalVisitors = 0;
+                querySnapshot.forEach(doc => {
+                    const data = doc.data();
+                    if (data.visits) {
+                        totalVisitors += data.visits;
+                    }
+                });
+
                 const totalVisitorsDiv = document.createElement('div');
                 totalVisitorsDiv.className = 'bg-blue-600 p-4 rounded-lg shadow-lg mb-4 text-white font-bold text-center';
                 totalVisitorsDiv.textContent = `Tổng số lượt truy cập: ${totalVisitors}`;
@@ -179,6 +194,7 @@
                         <div class="font-bold text-blue-300">ID người dùng: ${data.userId}</div>
                         <div><span class="text-gray-400">IP:</span> ${data.ip}</div>
                         <div><span class="text-gray-400">Quốc gia:</span> ${data.country}</div>
+                        <div><span class="text-gray-400">Số lần truy cập:</span> ${data.visits || 0}</div>
                         <div><span class="text-gray-400">Tương tác cuối:</span> ${timestamp}</div>
                         <div><span class="text-gray-400">Số lần tương tác:</span> ${data.interactions}</div>
                     `;

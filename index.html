@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Trang Web 3D Kiểm Tra Lưu Lượng Truy Cập</title>
+    <title>Bảng Điều Khiển Lưu Lượng Truy Cập</title>
     <!-- Tailwind CSS for styling -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script type="module">
@@ -11,9 +11,6 @@
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, doc, setDoc, getDoc, onSnapshot, collection, query, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
-
-        // Three.js imports
-        import * as THREE from 'https://cdn.skypack.dev/three@0.134.0';
 
         let firebaseApp, auth, db, userId;
         let isAuthReady = false;
@@ -29,20 +26,14 @@
             appId: "1:1041826002787:web:0f6c3493b7a8a43ae7c556",
             measurementId: "G-VTNP67DVYV"
         };
-        // The canvas environment variables are not needed when using a custom Firebase project
-        // const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
-        // const canvasAppId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
 
         // DOM elements
         const loadingIndicator = document.getElementById('loading');
         const trafficList = document.getElementById('traffic-list');
-
-        // Three.js variables
-        let scene, camera, renderer;
-        let geometries = [];
-        let mouseX = 0, mouseY = 0;
-        let windowHalfX = window.innerWidth / 2;
-        let windowHalfY = window.innerHeight / 2;
+        const totalVisitsDisplay = document.getElementById('total-visits-display');
+        const totalInteractionsDisplay = document.getElementById('total-interactions-display');
+        const uniqueVisitorsDisplay = document.getElementById('unique-visitors-display');
+        const totalTrafficSources = document.getElementById('total-traffic-sources');
 
         /**
          * Initializes Firebase and authenticates the user.
@@ -54,7 +45,6 @@
                 db = getFirestore(firebaseApp);
                 console.log("Firebase đã khởi tạo ứng dụng và các dịch vụ.");
                 
-                // Add an authentication state change listener to handle the logic flow
                 if (!authListenerInitialized) {
                     onAuthStateChanged(auth, (user) => {
                         console.log("onAuthStateChanged đã được kích hoạt. Người dùng:", user ? "Đã xác thực" : "Chưa xác thực");
@@ -66,7 +56,6 @@
                             setupFirestoreListeners();
                             logVisitor();
                         } else {
-                            // If no user is logged in, attempt to sign in anonymously
                             signInAnonymously(auth).catch((error) => {
                                 console.error("Lỗi khi đăng nhập ẩn danh:", error);
                                 loadingIndicator.textContent = "Không thể kết nối đến máy chủ. Vui lòng thử lại sau.";
@@ -91,24 +80,23 @@
             }
 
             try {
-                // Fetch IP address
+                // Fetch IP address and country
                 const ipResponse = await fetch('https://api.ipify.org?format=json');
                 const ipData = await ipResponse.json();
                 const ip = ipData.ip;
 
-                // Fetch country from IP
                 const countryResponse = await fetch(`https://ipapi.co/${ip}/json/`);
                 const countryData = await countryResponse.json();
                 const country = countryData.country_name || 'Không xác định';
 
-                // Use the user's unique ID as the document ID
                 const docRef = doc(db, "traffic_data", userId);
 
-                // Get existing data to check if this is a new visit or a returning user
                 const docSnapshot = await getDoc(docRef);
                 let currentVisits = 0;
+                let currentInteractions = 0;
                 if (docSnapshot.exists()) {
                     currentVisits = docSnapshot.data().visits || 0;
+                    currentInteractions = docSnapshot.data().interactions || 0;
                 }
 
                 await setDoc(docRef, {
@@ -116,9 +104,9 @@
                     country,
                     lastInteraction: serverTimestamp(),
                     visitTimestamp: serverTimestamp(),
-                    interactions: 0,
+                    interactions: currentInteractions,
                     userId,
-                    visits: currentVisits + 1, // Tăng số lần truy cập lên 1
+                    visits: currentVisits + 1,
                 }, { merge: true });
 
                 console.log("Visitor data logged successfully.");
@@ -171,22 +159,23 @@
 
             onSnapshot(q, (querySnapshot) => {
                 trafficList.innerHTML = '';
-                // Get the total count of visitors
-                let totalVisitors = 0;
+                
+                let totalVisits = 0;
+                let totalInteractions = 0;
+                const countries = {};
+
                 querySnapshot.forEach(doc => {
                     const data = doc.data();
                     if (data.visits) {
-                        totalVisitors += data.visits;
+                        totalVisits += data.visits;
                     }
-                });
+                    if (data.interactions) {
+                        totalInteractions += data.interactions;
+                    }
+                    if (data.country) {
+                        countries[data.country] = (countries[data.country] || 0) + 1;
+                    }
 
-                const totalVisitorsDiv = document.createElement('div');
-                totalVisitorsDiv.className = 'bg-blue-600 p-4 rounded-lg shadow-lg mb-4 text-white font-bold text-center';
-                totalVisitorsDiv.textContent = `Tổng số lượt truy cập: ${totalVisitors}`;
-                trafficList.appendChild(totalVisitorsDiv);
-
-                querySnapshot.forEach((doc) => {
-                    const data = doc.data();
                     const listItem = document.createElement('div');
                     listItem.className = 'bg-gray-700 p-4 rounded-lg shadow-lg mb-2';
                     const timestamp = data.lastInteraction?.toDate ? data.lastInteraction.toDate().toLocaleString('vi-VN') : 'Đang cập nhật...';
@@ -200,200 +189,119 @@
                     `;
                     trafficList.appendChild(listItem);
                 });
+
+                // Update summary dashboard
+                totalVisitsDisplay.textContent = totalVisits;
+                totalInteractionsDisplay.textContent = totalInteractions;
+                uniqueVisitorsDisplay.textContent = querySnapshot.size;
+
+                // Update traffic sources
+                totalTrafficSources.innerHTML = '';
+                for (const country in countries) {
+                    const countryDiv = document.createElement('div');
+                    countryDiv.className = 'flex justify-between items-center bg-gray-600 p-2 rounded-md';
+                    countryDiv.innerHTML = `
+                        <span class="text-white">${country}</span>
+                        <span class="text-gray-300">${countries[country]}</span>
+                    `;
+                    totalTrafficSources.appendChild(countryDiv);
+                }
             });
         };
 
         /**
-         * Initializes the Three.js scene.
+         * Handles button click for interactions.
          */
-        const initThree = () => {
-            // Scene
-            scene = new THREE.Scene();
-            scene.background = new THREE.Color(0x0a0a0a);
-
-            // Camera
-            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
-            camera.position.z = 5;
-
-            // Renderer
-            renderer = new THREE.WebGLRenderer({ antialias: true });
-            renderer.setSize(window.innerWidth, window.innerHeight);
-            document.body.appendChild(renderer.domElement);
-
-            // Lighting
-            const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
-            scene.add(ambientLight);
-            const pointLight = new THREE.PointLight(0xffffff, 1);
-            pointLight.position.set(5, 5, 5);
-            scene.add(pointLight);
-
-            // Add some geometries
-            const material = new THREE.MeshNormalMaterial();
-            const geometry1 = new THREE.TorusKnotGeometry(1, 0.3, 100, 16);
-            const mesh1 = new THREE.Mesh(geometry1, material);
-            mesh1.position.x = -2;
-            geometries.push(mesh1);
-            scene.add(mesh1);
-
-            const geometry2 = new THREE.DodecahedronGeometry(1);
-            const mesh2 = new THREE.Mesh(geometry2, material);
-            mesh2.position.x = 2;
-            geometries.push(mesh2);
-            scene.add(mesh2);
-
-            const geometry3 = new THREE.BoxGeometry(1, 1, 1);
-            const mesh3 = new THREE.Mesh(geometry3, material);
-            mesh3.position.y = 2;
-            geometries.push(mesh3);
-            scene.add(mesh3);
-
-            // Event Listeners
-            window.addEventListener('resize', onWindowResize, false);
-            document.addEventListener('mousemove', onDocumentMouseMove, false);
-            document.addEventListener('click', onDocumentClick, false);
+        const handleInteractionButtonClick = () => {
+            logInteraction();
         };
 
         /**
-         * Handles window resize event.
-         */
-        const onWindowResize = () => {
-            windowHalfX = window.innerWidth / 2;
-            windowHalfY = window.innerHeight / 2;
-            camera.aspect = window.innerWidth / window.innerHeight;
-            camera.updateProjectionMatrix();
-            renderer.setSize(window.innerWidth, window.innerHeight);
-        };
-
-        /**
-         * Handles mouse move event to rotate the camera.
-         * @param {MouseEvent} event - The mouse event.
-         */
-        const onDocumentMouseMove = (event) => {
-            mouseX = (event.clientX - windowHalfX) / 100;
-            mouseY = (event.clientY - windowHalfY) / 100;
-        };
-
-        /**
-         * Handles mouse click event to check for interactions.
-         * @param {MouseEvent} event - The mouse event.
-         */
-        const onDocumentClick = (event) => {
-            const raycaster = new THREE.Raycaster();
-            const mouse = new THREE.Vector2();
-
-            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
-            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
-
-            raycaster.setFromCamera(mouse, camera);
-
-            const intersects = raycaster.intersectObjects(geometries);
-
-            if (intersects.length > 0) {
-                logInteraction();
-                // Add a visual effect on click
-                intersects[0].object.material.color.set(Math.random() * 0xffffff);
-            }
-        };
-
-        /**
-         * The main animation loop for Three.js.
-         */
-        const animate = () => {
-            requestAnimationFrame(animate);
-
-            // Animate objects
-            geometries.forEach(mesh => {
-                mesh.rotation.x += 0.005;
-                mesh.rotation.y += 0.005;
-            });
-
-            // Animate camera rotation
-            camera.position.x += (mouseX - camera.position.x) * 0.05;
-            camera.position.y += (-mouseY - camera.position.y) * 0.05;
-            camera.lookAt(scene.position);
-
-            renderer.render(scene, camera);
-        };
-
-        /**
-         * Initializes all components on window load.
+         * Initializes the page elements and event listeners on window load.
          */
         window.onload = () => {
             console.log("Window loaded. Initializing...");
             initFirebase();
-            initThree();
-            animate();
+
+            // Setup interaction button listener
+            const interactionButton = document.getElementById('interaction-button');
+            interactionButton.addEventListener('click', handleInteractionButtonClick);
         };
     </script>
     <style>
         body {
             margin: 0;
-            overflow: hidden;
+            overflow-x: hidden;
             font-family: 'Inter', sans-serif;
+            background-color: #0a0a0a;
             color: #e2e8f0;
-            cursor: move;
         }
-        canvas {
-            display: block;
-            position: fixed;
-            top: 0;
-            left: 0;
-            z-index: -1;
+        .container {
+            max-width: 1200px;
+            margin: auto;
+            padding: 2rem;
         }
-        #ui-container {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            flex-direction: column;
-            pointer-events: none;
-            text-align: center;
-        }
-        #tracking-panel {
-            position: absolute;
-            top: 2rem;
-            right: 2rem;
-            width: 300px;
-            max-height: 80vh;
-            overflow-y: auto;
-            pointer-events: auto;
-            background-color: rgba(17, 24, 39, 0.8);
-            backdrop-filter: blur(5px);
-            padding: 1rem;
+        .card {
+            background-color: #1a202c;
             border-radius: 1rem;
+            padding: 2rem;
             box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
         }
-        @media (max-width: 768px) {
-            #tracking-panel {
-                top: 1rem;
-                right: 1rem;
-                width: calc(100% - 2rem);
-                max-height: 50vh;
-            }
+        .stat-card {
+            background-color: #2d3748;
+            border-radius: 0.75rem;
+            padding: 1rem;
+            text-align: center;
         }
     </style>
 </head>
 <body>
 
-    <div id="ui-container">
-        <h1 class="text-4xl md:text-6xl font-bold text-white mb-4 drop-shadow-lg">Chào mừng đến với trang 3D</h1>
-        <p class="text-lg md:text-2xl text-gray-300 drop-shadow-lg">Di chuyển chuột để xoay camera. Nhấp vào các hình khối để tương tác!</p>
-    </div>
-
     <div id="loading" class="fixed inset-0 flex items-center justify-center bg-gray-900 text-white text-xl z-50">
         Đang tải...
     </div>
 
-    <div id="tracking-panel">
-        <h2 class="text-2xl font-bold mb-4 text-white">Lưu Lượng Truy Cập</h2>
-        <div id="traffic-list" class="space-y-2">
-            <!-- Dữ liệu lưu lượng truy cập sẽ được hiển thị ở đây -->
+    <div class="container">
+        <h1 class="text-4xl md:text-6xl font-bold text-white mb-8 text-center drop-shadow-lg">Bảng Điều Khiển Lưu Lượng Truy Cập</h1>
+
+        <!-- Summary Dashboard -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+            <div class="stat-card">
+                <div class="text-4xl font-bold text-blue-400" id="total-visits-display">0</div>
+                <div class="text-gray-300">Tổng số lượt truy cập</div>
+            </div>
+            <div class="stat-card">
+                <div class="text-4xl font-bold text-green-400" id="total-interactions-display">0</div>
+                <div class="text-gray-300">Tổng số lượt tương tác</div>
+            </div>
+            <div class="stat-card">
+                <div class="text-4xl font-bold text-purple-400" id="unique-visitors-display">0</div>
+                <div class="text-gray-300">Số người dùng duy nhất</div>
+            </div>
+        </div>
+        
+        <!-- Traffic Sources and Real-time List -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div class="card">
+                <h2 class="text-2xl font-bold mb-4 text-white">Nguồn Lưu Lượng Truy Cập</h2>
+                <div id="total-traffic-sources" class="space-y-2">
+                    <!-- Data will be displayed here -->
+                </div>
+            </div>
+            <div class="card">
+                <h2 class="text-2xl font-bold mb-4 text-white">Lượt Truy Cập Gần đây</h2>
+                <div id="traffic-list" class="space-y-2">
+                    <!-- Dữ liệu lưu lượng truy cập sẽ được hiển thị ở đây -->
+                </div>
+            </div>
+        </div>
+
+        <!-- Interaction Button -->
+        <div class="mt-8 flex justify-center">
+            <button id="interaction-button" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-3 px-6 rounded-full shadow-lg transition-all duration-300 ease-in-out transform hover:scale-105">
+                Nhấn vào đây để Tương tác
+            </button>
         </div>
     </div>
-
 </body>
 </html>
